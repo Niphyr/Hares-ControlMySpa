@@ -247,16 +247,14 @@ class ControlMySpa:
             _LOGGER.error(f"constructCurrentState Error: {e}")
             return None
 
-    async def _post_command_and_poll(self, endpoint, payload, verify_fn):
-        """Jeden POST, poté poll GET dashboardu do potvrzení stavu (issue #56)."""
+    async def _postAndRefresh(self, endpoint, payload):
+        """Odešle POST příkazu; ověření stavu řeší volající přes _poll_until_verified."""
         if is_test_mode():
-            return await self._test_simulator.post_and_refresh(
-                self, endpoint, payload, verify_fn
-            )
+            return await self._test_simulator.apply_command(self, endpoint, payload)
         try:
             if not self.isLoggedIn() and not await self.login():
                 _LOGGER.error("Error in %s: authentication failed", endpoint)
-                return None
+                return False
 
             headers = {**self.getAuthHeaders(), "Content-Type": "application/json"}
             post_timeout = aiohttp.ClientTimeout(total=const.COMMAND_POST_TIMEOUT)
@@ -293,11 +291,21 @@ class ControlMySpa:
                     const.COMMAND_POST_TIMEOUT,
                     payload,
                 )
+            return True
+        except Exception as e:
+            _LOGGER.error("Error in %s: %s", endpoint, e)
+            return False
 
+    async def _poll_until_verified(self, endpoint, payload, verify_fn):
+        """Poll GET dashboardu do potvrzení cílového stavu (issue #56)."""
+        try:
             await asyncio.sleep(const.COMMAND_POLL_INITIAL_DELAY)
             deadline = time.monotonic() + const.COMMAND_POLL_MAX
             while time.monotonic() < deadline:
-                state = await self.getSpa()
+                if is_test_mode():
+                    state = await self._test_simulator.get_spa(self)
+                else:
+                    state = await self.getSpa()
                 if state and verify_fn(state, payload):
                     return state
                 remaining = deadline - time.monotonic()
@@ -312,54 +320,86 @@ class ControlMySpa:
                 payload,
             )
         except Exception as e:
-            _LOGGER.error("Error in %s: %s", endpoint, e)
+            _LOGGER.error("Error polling %s: %s", endpoint, e)
         return None
 
-    async def _postAndRefresh(self, endpoint, payload, *, verify_fn=None):
-        if verify_fn is None:
-            verify_fn = command_verify.for_endpoint(endpoint, payload)
-        return await self._post_command_and_poll(endpoint, payload, verify_fn)
-
     async def setTemp(self, temp):
-        return await self._postAndRefresh("/spa-commands/temperature/value", {
+        endpoint = "/spa-commands/temperature/value"
+        payload = {
             "spaId": self.spaId,
             "via": "MOBILE",
-            "value": temp
-        })
+            "value": temp,
+        }
+        if not await self._postAndRefresh(endpoint, payload):
+            return None
+        return await self._poll_until_verified(
+            endpoint, payload, command_verify.verify_temperature_value
+        )
 
     async def setTempRange(self, high):
-        return await self._postAndRefresh("/spa-commands/temperature/range", {
+        endpoint = "/spa-commands/temperature/range"
+        payload = {
             "spaId": self.spaId,
             "via": "MOBILE",
-            "range": "HIGH" if high else "LOW"
-        })
+            "range": "HIGH" if high else "LOW",
+        }
+        if not await self._postAndRefresh(endpoint, payload):
+            return None
+        return await self._poll_until_verified(
+            endpoint, payload, command_verify.verify_temperature_range
+        )
 
     async def setTime(self, date, time, military_format=True):
-        return await self._postAndRefresh("/spa-commands/time", {
+        endpoint = "/spa-commands/time"
+        payload = {
             "spaId": self.spaId,
             "via": "MOBILE",
             "date": date,
             "time": time,
-            "isMilitaryFormat": military_format
-    })
+            "isMilitaryFormat": military_format,
+        }
+        if not await self._postAndRefresh(endpoint, payload):
+            return None
+        return await self._poll_until_verified(
+            endpoint, payload, command_verify.verify_time
+        )
 
     async def setPanelLock(self, locked):
-        return await self._postAndRefresh("/spa-commands/panel/state", {
+        endpoint = "/spa-commands/panel/state"
+        payload = {
             "spaId": self.spaId,
             "via": "MOBILE",
-            "state": "LOCK_PANEL" if locked else "UNLOCK_PANEL"
-        })
+            "state": "LOCK_PANEL" if locked else "UNLOCK_PANEL",
+        }
+        if not await self._postAndRefresh(endpoint, payload):
+            return None
+        return await self._poll_until_verified(
+            endpoint, payload, command_verify.verify_panel_state
+        )
 
     async def setLightState(self, deviceNumber, desiredState):
         return await self.setComponentState(deviceNumber, desiredState, 'light')
 
     async def setJetState(self, deviceNumber, desiredState, *, allow_low_circulation=False):
-        verify_fn = None
+        endpoint = "/spa-commands/component-state"
+        payload = {
+            "state": desiredState,
+            "spaId": self.spaId,
+            "via": "MOBILE",
+            "componentType": "jet",
+            "deviceNumber": deviceNumber,
+        }
+        if not await self._postAndRefresh(endpoint, payload):
+            return None
+
         if allow_low_circulation and desiredState == "OFF":
-            verify_fn = command_verify.verify_jet_high_speed_off
-        return await self.setComponentState(
-            deviceNumber, desiredState, 'jet', verify_fn=verify_fn
-        )
+            return await self._poll_until_verified(
+                endpoint, payload, command_verify.verify_jet_high_speed_off)
+        else:
+            return await self._poll_until_verified(
+                endpoint, payload, command_verify.verify_component_state)
+
+        
 
     async def setBlowerState(self, deviceNumber, desiredState):
         return await self.setComponentState(deviceNumber, desiredState, 'blower')
@@ -372,117 +412,186 @@ class ControlMySpa:
         """
         return await self.setComponentState(None, desiredState, 'microsilk')
 
-    async def setComponentState(self, deviceNumber, desiredState, componentType, *, verify_fn=None):
+    async def setComponentState(self, deviceNumber, desiredState, componentType):
+        endpoint = "/spa-commands/component-state"
         payload = {
             "state": desiredState,
             "spaId": self.spaId,
             "via": "MOBILE",
-            "componentType": componentType
+            "componentType": componentType,
         }
         # Logical components (currently MicroSilk) do not have a port.  Keep
         # the existing payload for port-addressed components unchanged.
         if deviceNumber is not None:
             payload["deviceNumber"] = deviceNumber
-        return await self._postAndRefresh(
-            "/spa-commands/component-state", payload, verify_fn=verify_fn
+        if not await self._postAndRefresh(endpoint, payload):
+            return None
+        return await self._poll_until_verified(
+            endpoint, payload, command_verify.verify_component_state
         )
 
     async def setHeaterMode(self, mode):
-        return await self._postAndRefresh("/spa-commands/temperature/heater-mode", {
+        endpoint = "/spa-commands/temperature/heater-mode"
+        payload = {
             "spaId": self.spaId,
             "via": "MOBILE",
-            "mode": mode
-        })
+            "mode": mode,
+        }
+        if not await self._postAndRefresh(endpoint, payload):
+            return None
+        return await self._poll_until_verified(
+            endpoint, payload, command_verify.verify_heater_mode
+        )
 
     #time format "14:30", numOfIntervals 2 hours
     async def setFilterCycle(self, deviceNumber, numOfIntervals, time_str):
-        return await self._postAndRefresh("/spa-commands/filter-cycles/schedule", {
+        endpoint = "/spa-commands/filter-cycles/schedule"
+        payload = {
             "spaId": self.spaId,
             "via": "MOBILE",
             "deviceNumber": deviceNumber,
             "numOfIntervals": numOfIntervals,
-            "time": time_str
-        })
-    
+            "time": time_str,
+        }
+        if not await self._postAndRefresh(endpoint, payload):
+            return None
+        return await self._poll_until_verified(
+            endpoint, payload, command_verify.verify_filter_cycle
+        )
+
     #only ON/OFF
     async def setFilter2Toggle(self, state):
-        return await self._postAndRefresh("/spa-commands/filter-cycles/toggle-filter2-state", {
+        endpoint = "/spa-commands/filter-cycles/toggle-filter2-state"
+        payload = {
             "spaId": self.spaId,
             "via": "MOBILE",
             "state": state,
-        })
-    
+        }
+        if not await self._postAndRefresh(endpoint, payload):
+            return None
+        return await self._poll_until_verified(
+            endpoint, payload, command_verify.verify_filter2_toggle
+        )
+
     async def setChromazonePower(self, power_state):
         # Zapne/vypne chromazone (ON/OFF)
-        return await self._postAndRefresh("/spa-commands/chromozone/power", {
+        endpoint = "/spa-commands/chromozone/power"
+        payload = {
             "spaId": self.spaId,
             "via": "MOBILE",
             "state": power_state,
-        })
+        }
+        if not await self._postAndRefresh(endpoint, payload):
+            return None
+        return await self._poll_until_verified(
+            endpoint, payload, command_verify.verify_chromozone_power
+        )
 
     async def setChromazoneFunction(self, zone_state, zone):
         # Nastaví funkci zóny (OFF, PARTY, RELAX, WHEEL, NORMAL)
-        return await self._postAndRefresh("/spa-commands/chromozone/state", {
+        endpoint = "/spa-commands/chromozone/state"
+        payload = {
             "spaId": self.spaId,
             "via": "MOBILE",
             "state": zone_state,
             "location": int(zone),
             "locationType": "ZONE",
-        })
-    
+        }
+        if not await self._postAndRefresh(endpoint, payload):
+            return None
+        return await self._poll_until_verified(
+            endpoint, payload, command_verify.verify_chromozone_state
+        )
+
     async def setChromazoneColor(self, color_id, zone):
         # Nastaví barvu pro konkrétní zónu
-        return await self._postAndRefresh("/spa-commands/chromozone/color", {
+        endpoint = "/spa-commands/chromozone/color"
+        payload = {
             "spaId": self.spaId,
             "via": "MOBILE",
             "color": color_id,
             "location": int(zone),
             "locationType": "ZONE",
-        })
+        }
+        if not await self._postAndRefresh(endpoint, payload):
+            return None
+        return await self._poll_until_verified(
+            endpoint, payload, command_verify.verify_chromozone_color
+        )
 
     async def setChromazoneBrightness(self, intensity, zone):
         # Nastaví jas pro konkrétní zónu Jas (Stavy 0,1,2 ... 8)
-        return await self._postAndRefresh("/spa-commands/chromozone/intensity", {
+        endpoint = "/spa-commands/chromozone/intensity"
+        payload = {
             "spaId": self.spaId,
             "via": "MOBILE",
             "intensity": intensity,
             "location": int(zone),
             "locationType": "ZONE",
-        })
+        }
+        if not await self._postAndRefresh(endpoint, payload):
+            return None
+        return await self._poll_until_verified(
+            endpoint, payload, command_verify.verify_chromozone_intensity
+        )
 
     async def setChromazoneSpeed(self, speed, zone):
         # Nastaví Rychlost prolínání barev (Stavy 0,1,2 ... 5)
-        return await self._postAndRefresh("/spa-commands/chromozone/speed", {
+        endpoint = "/spa-commands/chromozone/speed"
+        payload = {
             "spaId": self.spaId,
             "via": "MOBILE",
             "speed": speed,
             "location": int(zone),
             "locationType": "ZONE",
-        })
+        }
+        if not await self._postAndRefresh(endpoint, payload):
+            return None
+        return await self._poll_until_verified(
+            endpoint, payload, command_verify.verify_chromozone_speed
+        )
 
     async def setC8zSpeedState(self, speed_state: str):
         """C8Z tepelné čerpadlo — rychlost (např. C8Z_SPEED_SMART)."""
-        return await self._postAndRefresh("/spa-commands/c8zone/state", {
+        endpoint = "/spa-commands/c8zone/state"
+        payload = {
             "spaId": self.spaId,
             "via": "MOBILE",
             "speedState": speed_state,
-        })
+        }
+        if not await self._postAndRefresh(endpoint, payload):
+            return None
+        return await self._poll_until_verified(
+            endpoint, payload, command_verify.for_endpoint(endpoint, payload)
+        )
 
     async def setC8zHeaterState(self, heater_state: str):
         """C8Z — režim ohřevu (např. C8Z_HEATER_AUTO)."""
-        return await self._postAndRefresh("/spa-commands/c8zone/state", {
+        endpoint = "/spa-commands/c8zone/state"
+        payload = {
             "spaId": self.spaId,
             "via": "MOBILE",
             "heaterState": heater_state,
-        })
+        }
+        if not await self._postAndRefresh(endpoint, payload):
+            return None
+        return await self._poll_until_verified(
+            endpoint, payload, command_verify.for_endpoint(endpoint, payload)
+        )
 
     async def setC8zModeState(self, mode_state: str):
         """C8Z — provozní režim (např. C8Z_MODE_HEAT)."""
-        return await self._postAndRefresh("/spa-commands/c8zone/state", {
+        endpoint = "/spa-commands/c8zone/state"
+        payload = {
             "spaId": self.spaId,
             "via": "MOBILE",
             "modeState": mode_state,
-        })
+        }
+        if not await self._postAndRefresh(endpoint, payload):
+            return None
+        return await self._poll_until_verified(
+            endpoint, payload, command_verify.for_endpoint(endpoint, payload)
+        )
 
     def createTimeOptions(self):
         """Vytvoří seznam časových možností po 15 minutách."""

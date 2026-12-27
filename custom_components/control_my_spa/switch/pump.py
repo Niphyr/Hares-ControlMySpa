@@ -83,14 +83,16 @@ class SpaPumpSwitch(SpaSwitchBase):
         self.async_write_ha_state()
 
         try:
+            # Pump 0 may remain on LOW circulation after OFF from HIGH; relax dashboard verification.
+            allow_low_circulation = (
+                device_number == 0
+                and target_state == "OFF"
+                and getattr(self, "_attr_is_on", None) is True
+            )
             response_data = await self._shared_data._client.setJetState(
                 device_number,
                 target_state,
-                allow_low_circulation=(
-                    device_number == 0
-                    and target_state == "OFF"
-                    and getattr(self, "_attr_is_on", None) is True
-                ),
+                allow_low_circulation=allow_low_circulation,
             )
             if response_data is None:
                 _LOGGER.warning("Command not confirmed for %s (%s)", "setJetState", target_state)

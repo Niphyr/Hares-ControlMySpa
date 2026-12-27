@@ -1,6 +1,5 @@
 """Simulátor dashboardu z testData. Cloud se nevolá."""
 
-import asyncio
 import json
 import logging
 import os
@@ -51,25 +50,11 @@ class SpaTestSimulator:
             return None
         return client.constructCurrentState(dashboard)
 
-    async def post_and_refresh(self, client, endpoint, payload, verify_fn=None):
-        """Upraví snapshot a polluje verify jako produkční klient."""
-        from . import command_verify
-
+    async def apply_command(self, client, endpoint, payload):
+        """Upraví snapshot testData podle příkazu (bez poll/verify)."""
         await self._load()
         self._apply(endpoint, payload)
-        if verify_fn is None:
-            verify_fn = command_verify.for_endpoint(endpoint, payload)
-        await asyncio.sleep(const.COMMAND_POLL_INITIAL_DELAY)
-        deadline = time.monotonic() + const.COMMAND_POLL_MAX
-        while time.monotonic() < deadline:
-            state = await self.get_spa(client)
-            if state and verify_fn(state, payload):
-                return state
-            remaining = deadline - time.monotonic()
-            if remaining <= const.COMMAND_POLL_INTERVAL:
-                break
-            await asyncio.sleep(const.COMMAND_POLL_INTERVAL)
-        return await self.get_spa(client)
+        return True
 
     async def _load(self):
         if self._dashboard is not None:

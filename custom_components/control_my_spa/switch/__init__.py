@@ -4,7 +4,6 @@ from ..const import DOMAIN
 from .base import SpaSwitchBase
 from .components import SpaLightSwitch, SpaBlowerSwitch
 from .pump import SpaPumpSwitch
-from .pump_low import SpaPumpLowSwitch
 from .filter import SpaFilter2Switch
 from .tzl import SpaTzlPowerSwitch
 from .panel import SpaPanelLockSwitch
@@ -52,20 +51,12 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
         component for component in shared_data.data["components"]
         if component.get("componentType") == "MICROSILK"
     ]
-    # Najít všechny PUMP komponenty s LOW nebo MED hodnotami (pro SpaPumpLowSwitch)
-    # pumps_low = [
-    #     component for component in shared_data.data["components"]
-    #     if component["componentType"] == "PUMP" and
-    #     len(component.get("availableValues", [])) >= 2 and
-    #     any(val in component.get("availableValues", []) for val in ["LOW", "MED"])
-    # ]
 
     # Logování informací o filtrování
     _LOGGER.debug(
-        "Filtered components for Switch - Lights: %d, Pumps: %d, Pumps Low: %d, Blowers: %d, Filters: %d, MicroSilk: %d",
+        "Filtered components for Switch - Lights: %d, Pumps: %d, Blowers: %d, Filters: %d, MicroSilk: %d",
         len(lights),
         len(pumps),
-        0,
         len(blowers),
         len(filters),
         len(microsilk),
@@ -73,7 +64,6 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
 
     entities = [SpaLightSwitch(shared_data, device_info, unique_id_suffix, light, len(lights)) for light in lights]
     entities += [SpaPumpSwitch(shared_data, device_info, pump, len(pumps), unique_id_suffix) for pump in pumps]
-    # entities += [SpaPumpLowSwitch(shared_data, device_info, pump, len(pumps_low), unique_id_suffix) for pump in pumps_low]
     entities += [SpaBlowerSwitch(shared_data, device_info, unique_id_suffix, blower, len(blowers)) for blower in blowers]
     entities += [SpaMicrosilkSwitch(shared_data, device_info, unique_id_suffix, component) for component in microsilk]
 
@@ -100,7 +90,6 @@ __all__ = [
     "SpaSwitchBase",
     "SpaLightSwitch",
     "SpaPumpSwitch",
-    "SpaPumpLowSwitch",
     "SpaBlowerSwitch",
     "SpaFilter2Switch",
     "SpaTzlPowerSwitch",

@@ -560,42 +560,6 @@
           "HIGH": "Til"
         }
       },
-      "low_pump": {
-        "name": "Jets - Lav",
-        "state": {
-          "LOW": "Lav",
-          "MED": "Medium",
-          "HIGH": "Høj",
-          "HI": "Høj"
-        }
-      },
-      "low_pump_1": {
-        "name": "Jets 1 - Lav",
-        "state": {
-          "LOW": "Lav",
-          "MED": "Medium",
-          "HIGH": "Høj",
-          "HI": "Høj"
-        }
-      },
-      "low_pump_2": {
-        "name": "Jets 2 - Lav",
-        "state": {
-          "LOW": "Lav",
-          "MED": "Medium",
-          "HIGH": "Høj",
-          "HI": "Høj"
-        }
-      },
-      "low_pump_3": {
-        "name": "Jets 3 - Lav",
-        "state": {
-          "LOW": "Lav",
-          "MED": "Medium",
-          "HIGH": "Høj",
-          "HI": "Høj"
-        }
-      },
       "blower": {
         "name": "Blæser",
         "state": {
