@@ -1,5 +1,10 @@
 # ControlMySpa Hares for Home Assistant *(experimental)*
 
+> **This is a personal fork** of [haresik/Hares-ControlMySpa](https://github.com/haresik/Hares-ControlMySpa) with three changes:
+> a `control_my_spa.refresh` action that reads the spa state now (at most once every 2 seconds),
+> the last good values are kept over one or two failed cloud reads,
+> and a jet started from off is confirmed by any running speed (for single-speed pumps that the cloud lists as OFF/LOW/HIGH).
+
 Connect your hot tub to Home Assistant using the same **ControlMySpa** cloud account as the official mobile app. This custom integration adds extra monitoring and control options beyond the standard integration — ideal if you want more detail, energy estimates, **Chromazone** lighting, or **Clim8Zone** heat pump control in HA.
 
 If you find it useful, you can support development here:  

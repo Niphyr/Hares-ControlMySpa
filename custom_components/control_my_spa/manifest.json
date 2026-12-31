@@ -1,7 +1,7 @@
 {
   "domain": "control_my_spa",
   "name": "ControlMySpa Hares",
-  "version": "1.35.0",
+  "version": "1.35.0-keeper1",
   "documentation": "https://github.com/haresik/Hares-ControlMySpa",
   "requirements": [],
   "dependencies": [
