@@ -78,7 +78,12 @@ async def async_setup_services(hass: HomeAssistant) -> None:
 
     async def handle_refresh(call: ServiceCall) -> None:
         """Read the spa dashboard now instead of waiting for the next poll."""
-        entries = hass.data.get(DOMAIN, {})
+        # hass.data[DOMAIN] also holds helper objects (e.g. "_suffix_lock")
+        entries = {
+            entry_id: entry_data
+            for entry_id, entry_data in hass.data.get(DOMAIN, {}).items()
+            if isinstance(entry_data, dict)
+        }
         entity_ids = call.data.get("entity_id")
         if entity_ids:
             registry = er.async_get(hass)
@@ -96,7 +101,7 @@ async def async_setup_services(hass: HomeAssistant) -> None:
 
         for entry_id in entry_ids:
             shared_data = entries[entry_id].get("data")
-            if shared_data:
+            if shared_data is not None:
                 await shared_data.async_refresh_now()
 
     hass.services.async_register(
