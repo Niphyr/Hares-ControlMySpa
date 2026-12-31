@@ -88,6 +88,27 @@ def verify_jet_high_speed_off(
     )
 
 
+JET_RUNNING_VALUES = ("LOW", "MED", "HIGH", "HI")
+
+
+def verify_jet_started(state: dict[str, Any], payload: dict[str, Any]) -> bool:
+    """Accept any running speed for a jet that was started from OFF.
+
+    Some spas list a single-speed pump as OFF/LOW/HIGH: a LOW command starts
+    it, and the dashboard then reports HIGH, never LOW.
+    """
+    if verify_component_state(state, payload):
+        return True
+    if (
+        payload.get("componentType") != "jet"
+        or payload.get("state") not in JET_RUNNING_VALUES
+        or payload.get("deviceNumber") is None
+    ):
+        return False
+    comp = _find_component(state, "PUMP", payload["deviceNumber"])
+    return comp is not None and comp.get("value") in JET_RUNNING_VALUES
+
+
 def verify_temperature_value(state: dict[str, Any], payload: dict[str, Any]) -> bool:
     target = _parse_float(payload.get("value"))
     current = _parse_float(state.get("desiredTemp"))

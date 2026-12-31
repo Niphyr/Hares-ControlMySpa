@@ -1,3 +1,15 @@
 update_time:
   name: Update spa time
   description: Updates the spa time to current system time
+refresh:
+  name: Refresh spa state
+  description: Reads the spa state from the ControlMySpa cloud now, instead of waiting for the next regular update. Calls less than 2 seconds apart are skipped.
+  fields:
+    entity_id:
+      name: Entity
+      description: Any entity of the spa to refresh. Leave empty to refresh every spa.
+      required: false
+      selector:
+        entity:
+          integration: control_my_spa
+          multiple: true

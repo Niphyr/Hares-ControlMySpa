@@ -380,7 +380,14 @@ class ControlMySpa:
     async def setLightState(self, deviceNumber, desiredState):
         return await self.setComponentState(deviceNumber, desiredState, 'light')
 
-    async def setJetState(self, deviceNumber, desiredState, *, allow_low_circulation=False):
+    async def setJetState(
+        self,
+        deviceNumber,
+        desiredState,
+        *,
+        allow_low_circulation=False,
+        started_from_off=False,
+    ):
         endpoint = "/spa-commands/component-state"
         payload = {
             "state": desiredState,
@@ -395,6 +402,9 @@ class ControlMySpa:
         if allow_low_circulation and desiredState == "OFF":
             return await self._poll_until_verified(
                 endpoint, payload, command_verify.verify_jet_high_speed_off)
+        elif started_from_off and desiredState != "OFF":
+            return await self._poll_until_verified(
+                endpoint, payload, command_verify.verify_jet_started)
         else:
             return await self._poll_until_verified(
                 endpoint, payload, command_verify.verify_component_state)

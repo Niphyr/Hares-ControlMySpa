@@ -1,5 +1,9 @@
 from homeassistant.helpers.event import async_track_time_interval
+import asyncio
 import logging
+import time
+
+from . import const
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -13,12 +17,47 @@ class SpaData:
         self._update_interval = None  # Handler pro interval
         self._is_updating = False  # Příznak zda běží aktualizace
         self._last_interval = None  # Poslední použitý interval
+        self._update_lock = asyncio.Lock()  # one dashboard read at a time
+        self._failed_reads = 0  # failed dashboard reads in a row
+        self._last_read = 0.0  # time.monotonic() of the last finished read
 
     async def update(self):
         """Aktualizace dat z webového dotazu."""
-        self._data = await self._client.getSpa()
-        _LOGGER.debug("Shared data updated: %s", self._data)
-        await self._notify_subscribers()  # Notifikace odběratelů
+        async with self._update_lock:
+            new_data = await self._client.getSpa()
+            self._last_read = time.monotonic()
+            if new_data is not None:
+                self._failed_reads = 0
+                self._data = new_data
+            else:
+                # Keep the last good data over a short cloud hiccup, so
+                # entities do not flip to unavailable and hide a state change.
+                self._failed_reads += 1
+                if (
+                    self._data is None
+                    or self._failed_reads > const.MAX_FAILED_READS_KEEP_DATA
+                ):
+                    self._data = None
+                else:
+                    _LOGGER.warning(
+                        "Dashboard read failed (%s in a row), keeping last good data",
+                        self._failed_reads,
+                    )
+            _LOGGER.debug("Shared data updated: %s", self._data)
+            await self._notify_subscribers()  # Notifikace odběratelů
+
+    async def async_refresh_now(self):
+        """Read the dashboard now (control_my_spa.refresh service).
+
+        Returns False when skipped because another read is running or one
+        finished less than REFRESH_MIN_INTERVAL seconds ago.
+        """
+        if self._update_lock.locked():
+            return False
+        if time.monotonic() - self._last_read < const.REFRESH_MIN_INTERVAL:
+            return False
+        await self.update()
+        return True
 
     def start_periodic_update(self, interval):
         """Spustí pravidelnou aktualizaci dat."""

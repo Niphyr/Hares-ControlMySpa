@@ -3,8 +3,8 @@ import logging
 import voluptuous as vol
 from homeassistant.core import HomeAssistant, ServiceCall, callback
 from homeassistant.util import dt as dt_util
-from homeassistant.helpers import config_validation as cv, translation
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import config_validation as cv, entity_registry as er, translation
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.components import persistent_notification
 
 from .const import DOMAIN
@@ -76,6 +76,37 @@ async def async_setup_services(hass: HomeAssistant) -> None:
         schema=vol.Schema({})
     )
 
+    async def handle_refresh(call: ServiceCall) -> None:
+        """Read the spa dashboard now instead of waiting for the next poll."""
+        entries = hass.data.get(DOMAIN, {})
+        entity_ids = call.data.get("entity_id")
+        if entity_ids:
+            registry = er.async_get(hass)
+            entry_ids = set()
+            for entity_id in entity_ids:
+                entity = registry.async_get(entity_id)
+                if entity and entity.config_entry_id in entries:
+                    entry_ids.add(entity.config_entry_id)
+            if not entry_ids:
+                raise ServiceValidationError(
+                    f"No ControlMySpa spa found for {', '.join(entity_ids)}"
+                )
+        else:
+            entry_ids = set(entries)
+
+        for entry_id in entry_ids:
+            shared_data = entries[entry_id].get("data")
+            if shared_data:
+                await shared_data.async_refresh_now()
+
+    hass.services.async_register(
+        DOMAIN,
+        "refresh",
+        handle_refresh,
+        schema=vol.Schema({vol.Optional("entity_id"): cv.entity_ids}),
+    )
+
 async def async_unload_services(hass: HomeAssistant) -> None:
     """Odebrání služeb při odstranění integrace."""
-    hass.services.async_remove(DOMAIN, "update_time") 
+    hass.services.async_remove(DOMAIN, "update_time")
+    hass.services.async_remove(DOMAIN, "refresh") 

@@ -140,5 +140,51 @@ class PumpVerificationTests(unittest.TestCase):
             state, self.payload))
 
 
+class JetStartVerificationTests(unittest.TestCase):
+    """A start from OFF is confirmed by any running speed."""
+
+    def dashboard(self, value, port="0", kind="PUMP"):
+        return {
+            "components": [{
+                "componentType": kind,
+                "port": port,
+                "value": value,
+                "availableValues": ["OFF", "LOW", "HIGH"],
+            }]
+        }
+
+    def payload(self, state="LOW", port=0):
+        return {"componentType": "jet", "deviceNumber": port, "state": state}
+
+    def test_low_reported_as_high(self):
+        self.assertTrue(verify.verify_jet_started(
+            self.dashboard("HIGH"), self.payload()))
+
+    def test_exact_low(self):
+        self.assertTrue(verify.verify_jet_started(
+            self.dashboard("LOW"), self.payload()))
+
+    def test_still_off(self):
+        self.assertFalse(verify.verify_jet_started(
+            self.dashboard("OFF"), self.payload()))
+
+    def test_off_command_stays_strict(self):
+        self.assertFalse(verify.verify_jet_started(
+            self.dashboard("HIGH"), self.payload("OFF")))
+
+    def test_other_pump_running(self):
+        self.assertFalse(verify.verify_jet_started(
+            self.dashboard("HIGH", port="1"), self.payload()))
+
+    def test_light_is_not_a_jet(self):
+        payload = {"componentType": "light", "deviceNumber": 0, "state": "LOW"}
+        self.assertFalse(verify.verify_jet_started(
+            self.dashboard("HIGH", kind="LIGHT"), payload))
+
+    def test_strict_check_unchanged(self):
+        self.assertFalse(verify.verify_component_state(
+            self.dashboard("HIGH"), self.payload()))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

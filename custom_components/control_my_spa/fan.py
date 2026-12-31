@@ -1,5 +1,6 @@
 from homeassistant.components.fan import FanEntity, FanEntityFeature
 from .const import DOMAIN
+from .command_verify import JET_RUNNING_VALUES
 import logging
 
 _LOGGER = logging.getLogger(__name__)
@@ -224,22 +225,30 @@ class SpaPumpFan(FanEntity):
 
     async def _try_set_pump_state(self, device_number: int, target_state: str) -> bool:
         """Pokus o nastavení stavu pumpy s možností opakování."""
+        # A single-speed pump listed as OFF/LOW/HIGH reports HIGH after a LOW
+        # start, so a start from OFF is confirmed by any running speed.
+        started_from_off = self._attr_preset_mode == "OFF" and target_state != "OFF"
         self._is_processing = True  # Zneplatnění ovládání
         self.async_write_ha_state()
         
         try:
-            response_data = await self._shared_data._client.setJetState(device_number, target_state)
+            response_data = await self._shared_data._client.setJetState(
+                device_number, target_state, started_from_off=started_from_off
+            )
             if response_data is None:
                 _LOGGER.warning("Command not confirmed for %s (%s)", "setJetState", target_state)
                 return False
             new_state = self._get_pump_state(response_data)
             
-            if new_state == target_state:
-                self._attr_preset_mode = target_state
+            if new_state == target_state or (
+                started_from_off and new_state in JET_RUNNING_VALUES
+            ):
+                self._attr_preset_mode = new_state
                 _LOGGER.info(
-                    "Successfully set pump %s to %s",
+                    "Successfully set pump %s to %s (reported %s)",
                     self._pump_data["port"],
                     target_state,
+                    new_state,
                 )
                 return True
             else:
